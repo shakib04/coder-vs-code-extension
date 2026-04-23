@@ -24,47 +24,66 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(disposable);
 }
 
+
 async function runAgentLoop(prompt: string) {
     const API_URL = "http://localhost:8081/api/code";
     let isTaskFinished = false;
+    let iterationCount = 0;
+    const MAX_ITERATIONS = 5; // আপনার লিনোভো পিসির সেফটির জন্য লিমিট দিন
 
-    // Show a progress bar so the user knows the agent is "thinking"
     await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
         title: "Agent Operating...",
-        cancellable: true
-    }, async (progress) => {
+        cancellable: true // ইউজার চাইলে স্টপ করতে পারবে
+    }, async (progress, token) => {
         
-        while (!isTaskFinished) {
+        // token.onCancellationRequested(() => { isTaskFinished = true; });
+
+        while (!isTaskFinished && iterationCount < MAX_ITERATIONS) {
+            // ইউজার যদি নোটিফিকেশনের 'Cancel' বাটনে ক্লিক করে
+            if (token.isCancellationRequested) break;
+
             try {
-                // 1. GATHER CONTEXT (Current File)
                 const editor = vscode.window.activeTextEditor;
                 const contextCode = editor ? editor.document.getText() : "";
 
-                // 2. ASK THE LOCAL API
                 const response = await axios.post(API_URL, {
                     prompt: prompt,
                     context: contextCode,
-                    filePath: editor?.document.fileName
+                    filePath: editor?.document.fileName,
+                    iteration: iterationCount // এপিআই-কে জানান এটা কততম কল
                 });
 
                 const { action, content, command, message } = response.data;
-                progress.report({ message: message || "Executing action..." });
+                
+                if (message) progress.report({ message: message });
 
-                // 3. ACT BASED ON API RESPONSE
+                // অ্যাকশন অনুযায়ী কাজ
                 if (action === 'write_file') {
                     await handleWriteFile(content);
+                    // ফাইল লেখার পর কি লুপ থামবে? 
+                    // যদি এপিআই আরও কাজ করতে চায় তবে লুপ চলবে
                 } else if (action === 'run_terminal') {
                     await handleTerminalCommand(command);
-                } else if (action === 'stop') {
+                } else if (action === 'stop' || !action) { // যদি এপিআই stop পাঠায় বা কিছু না পাঠায়
                     isTaskFinished = true;
                     vscode.window.showInformationMessage("Task Completed!");
+                    break;
                 }
+
+                iterationCount++;
+                
+                // এপিআই-কে একটু শ্বাস নেওয়ার সময় দিন (১ সেকেন্ড বিরতি)
+                await new Promise(resolve => setTimeout(resolve, 1000));
 
             } catch (error: any) {
                 vscode.window.showErrorMessage("Agent Error: " + error.message);
-                break; 
+                isTaskFinished = true; 
             }
+        }
+
+        if (iterationCount >= MAX_ITERATIONS) {
+            vscode.window.showWarningMessage("Agent stopped: Maximum iterations reached.");
         }
     });
 }
@@ -84,8 +103,12 @@ async function handleWriteFile(content: string) {
 }
 
 // Helper: Running terminal commands
+let agentTerminal: vscode.Terminal | undefined;
+
 async function handleTerminalCommand(command: string) {
-    const terminal = vscode.window.activeTerminal || vscode.window.createTerminal("Agent Terminal");
-    terminal.show();
-    terminal.sendText(command);
+    if (!agentTerminal || agentTerminal.exitStatus !== undefined) {
+        agentTerminal = vscode.window.createTerminal("Agent Terminal");
+    }
+    agentTerminal.show();
+    agentTerminal.sendText(command);
 }
