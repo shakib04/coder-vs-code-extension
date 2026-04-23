@@ -1,7 +1,9 @@
+// src/extension.ts
+
 import * as vscode from 'vscode';
 import axios from 'axios';
 import { SidebarProvider } from './SidebarProvider';
-import { handleWriteFile } from './File-Write';
+import { handleWriteFile } from './FileManager';
 
 export function activate(context: vscode.ExtensionContext) {
     const sidebarProvider = new SidebarProvider(context.extensionUri);
