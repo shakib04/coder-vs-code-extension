@@ -1,4 +1,3 @@
-// extension.ts
 import * as vscode from 'vscode';
 import axios from 'axios';
 import { SidebarProvider } from './SidebarProvider';
@@ -6,12 +5,12 @@ import { SidebarProvider } from './SidebarProvider';
 export function activate(context: vscode.ExtensionContext) {
     const sidebarProvider = new SidebarProvider(context.extensionUri);
     
-    // Register Sidebar
+    // ১. সাইডবার রেজিস্টার করা
     context.subscriptions.push(
         vscode.window.registerWebviewViewProvider("coder.chatView", sidebarProvider)
     );
 
-    // Update Command to accept an optional prompt from sidebar
+    // ২. কমান্ড রেজিস্টার করা (Sidebar বা Command Palette থেকে কল করা যাবে)
     let disposable = vscode.commands.registerCommand('coder.runAgent', async (sidebarPrompt?: string) => {
         const userPrompt = sidebarPrompt || await vscode.window.showInputBox({ 
             prompt: "What task should the Agent perform?" 
@@ -24,56 +23,56 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(disposable);
 }
 
-
 async function runAgentLoop(prompt: string) {
     const API_URL = "http://localhost:8081/api/code";
     let isTaskFinished = false;
     let iterationCount = 0;
-    const MAX_ITERATIONS = 5; // আপনার লিনোভো পিসির সেফটির জন্য লিমিট দিন
+    const MAX_ITERATIONS = 10; // সর্বোচ্চ ১০ বার লুপ চলবে
 
     await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
         title: "Agent Operating...",
-        cancellable: true // ইউজার চাইলে স্টপ করতে পারবে
+        cancellable: true 
     }, async (progress, token) => {
         
-        // token.onCancellationRequested(() => { isTaskFinished = true; });
-
         while (!isTaskFinished && iterationCount < MAX_ITERATIONS) {
-            // ইউজার যদি নোটিফিকেশনের 'Cancel' বাটনে ক্লিক করে
+            // ইউজার যদি 'Cancel' ক্লিক করে
             if (token.isCancellationRequested) break;
 
             try {
                 const editor = vscode.window.activeTextEditor;
                 const contextCode = editor ? editor.document.getText() : "";
 
+                // এপিআই কল
                 const response = await axios.post(API_URL, {
                     prompt: prompt,
                     context: contextCode,
                     filePath: editor?.document.fileName,
-                    iteration: iterationCount // এপিআই-কে জানান এটা কততম কল
+                    iteration: iterationCount
                 });
 
-                const { action, content, command, message } = response.data;
+                // জাভা ব্যাকএন্ড যদি সরাসরি স্ট্রিং পাঠায় তবে তা পার্স করা
+                const responseData = typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
+                const { action, content, command, message } = responseData;
                 
-                if (message) progress.report({ message: message });
+                if (message) {
+                    progress.report({ message: message });
+                }
 
-                // অ্যাকশন অনুযায়ী কাজ
-                if (action === 'write_file') {
+                // এপিআই-এর ইন্সট্রাকশন অনুযায়ী কাজ করা
+                if (action === 'write_file' && content) {
                     await handleWriteFile(content);
-                    // ফাইল লেখার পর কি লুপ থামবে? 
-                    // যদি এপিআই আরও কাজ করতে চায় তবে লুপ চলবে
-                } else if (action === 'run_terminal') {
+                } else if (action === 'run_terminal' && command) {
                     await handleTerminalCommand(command);
-                } else if (action === 'stop' || !action) { // যদি এপিআই stop পাঠায় বা কিছু না পাঠায়
+                } else if (action === 'stop' || !action) {
                     isTaskFinished = true;
-                    vscode.window.showInformationMessage("Task Completed!");
+                    vscode.window.showInformationMessage("✅ Agent has finished the task!");
                     break;
                 }
 
                 iterationCount++;
                 
-                // এপিআই-কে একটু শ্বাস নেওয়ার সময় দিন (১ সেকেন্ড বিরতি)
+                // ১ সেকেন্ড বিরতি যেন এপিআই রেসপন্স প্রসেস হতে পারে
                 await new Promise(resolve => setTimeout(resolve, 1000));
 
             } catch (error: any) {
@@ -82,13 +81,13 @@ async function runAgentLoop(prompt: string) {
             }
         }
 
-        if (iterationCount >= MAX_ITERATIONS) {
+        if (iterationCount >= MAX_ITERATIONS && !isTaskFinished) {
             vscode.window.showWarningMessage("Agent stopped: Maximum iterations reached.");
         }
     });
 }
 
-// Helper: Writing files safely
+// ফাইল লেখার হেল্পার ফাংশন
 async function handleWriteFile(content: string) {
     const editor = vscode.window.activeTextEditor;
     if (editor) {
@@ -102,10 +101,11 @@ async function handleWriteFile(content: string) {
     }
 }
 
-// Helper: Running terminal commands
+// টার্মিনাল কমান্ড চালানোর হেল্পার
 let agentTerminal: vscode.Terminal | undefined;
 
 async function handleTerminalCommand(command: string) {
+    // আগের টার্মিনাল থাকলে সেটিই ব্যবহার করবে, নয়তো নতুন খুলবে
     if (!agentTerminal || agentTerminal.exitStatus !== undefined) {
         agentTerminal = vscode.window.createTerminal("Agent Terminal");
     }
