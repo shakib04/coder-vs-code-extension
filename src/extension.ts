@@ -1,10 +1,11 @@
 import * as vscode from 'vscode';
 import axios from 'axios';
 import { SidebarProvider } from './SidebarProvider';
+import { handleWriteFile } from './File-Write';
 
 export function activate(context: vscode.ExtensionContext) {
     const sidebarProvider = new SidebarProvider(context.extensionUri);
-    
+
     // ১. সাইডবার রেজিস্টার করা
     context.subscriptions.push(
         vscode.window.registerWebviewViewProvider("coder.chatView", sidebarProvider)
@@ -12,8 +13,8 @@ export function activate(context: vscode.ExtensionContext) {
 
     // ২. কমান্ড রেজিস্টার করা (Sidebar বা Command Palette থেকে কল করা যাবে)
     let disposable = vscode.commands.registerCommand('coder.runAgent', async (sidebarPrompt?: string) => {
-        const userPrompt = sidebarPrompt || await vscode.window.showInputBox({ 
-            prompt: "What task should the Agent perform?" 
+        const userPrompt = sidebarPrompt || await vscode.window.showInputBox({
+            prompt: "What task should the Agent perform?"
         });
 
         if (!userPrompt) return;
@@ -32,9 +33,9 @@ async function runAgentLoop(prompt: string) {
     await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
         title: "Agent Operating...",
-        cancellable: true 
+        cancellable: true
     }, async (progress, token) => {
-        
+
         while (!isTaskFinished && iterationCount < MAX_ITERATIONS) {
             // ইউজার যদি 'Cancel' ক্লিক করে
             if (token.isCancellationRequested) break;
@@ -53,15 +54,16 @@ async function runAgentLoop(prompt: string) {
 
                 // জাভা ব্যাকএন্ড যদি সরাসরি স্ট্রিং পাঠায় তবে তা পার্স করা
                 const responseData = typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
-                const { action, content, command, message } = responseData;
-                
+                const { action, content, command, message, path: targetPath } = responseData;
+
                 if (message) {
                     progress.report({ message: message });
                 }
 
                 // এপিআই-এর ইন্সট্রাকশন অনুযায়ী কাজ করা
                 if (action === 'write_file' && content) {
-                    await handleWriteFile(content);
+                    const finalPath = targetPath || editor?.document.fileName || "new_file.ts";
+                    await handleWriteFile(content, finalPath);
                 } else if (action === 'run_terminal' && command) {
                     await handleTerminalCommand(command);
                 } else if (action === 'stop' || !action) {
@@ -71,13 +73,13 @@ async function runAgentLoop(prompt: string) {
                 }
 
                 iterationCount++;
-                
+
                 // ১ সেকেন্ড বিরতি যেন এপিআই রেসপন্স প্রসেস হতে পারে
                 await new Promise(resolve => setTimeout(resolve, 1000));
 
             } catch (error: any) {
                 vscode.window.showErrorMessage("Agent Error: " + error.message);
-                isTaskFinished = true; 
+                isTaskFinished = true;
             }
         }
 
@@ -87,19 +89,7 @@ async function runAgentLoop(prompt: string) {
     });
 }
 
-// ফাইল লেখার হেল্পার ফাংশন
-async function handleWriteFile(content: string) {
-    const editor = vscode.window.activeTextEditor;
-    if (editor) {
-        const fullRange = new vscode.Range(
-            editor.document.positionAt(0),
-            editor.document.positionAt(editor.document.getText().length)
-        );
-        await editor.edit(editBuilder => {
-            editBuilder.replace(fullRange, content);
-        });
-    }
-}
+
 
 // টার্মিনাল কমান্ড চালানোর হেল্পার
 let agentTerminal: vscode.Terminal | undefined;
