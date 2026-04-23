@@ -14,10 +14,28 @@
   "contributes": {
     "commands": [
       {
-        "command": "coder.helloWorld",
-        "title": "Hello World"
+        "command": "coder.runAgent",
+        "title": "Coder: Start Agent Task"
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "coder-sidebar",
+          "title": "Coder Agent",
+          "icon": "$(robot)"
+        }
+      ]
+    },
+    "views": {
+      "coder-sidebar": [
+        {
+          "type": "webview",
+          "id": "coder.chatView",
+          "name": "Agent Chat"
+        }
+      ]
+    }
   },
   "scripts": {
     "vscode:prepublish": "npm run package",
