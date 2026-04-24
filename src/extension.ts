@@ -10,7 +10,11 @@ export function activate(context: vscode.ExtensionContext) {
 
     // ১. সাইডবার রেজিস্টার করা
     context.subscriptions.push(
-        vscode.window.registerWebviewViewProvider("coder.chatView", sidebarProvider)
+        vscode.window.registerWebviewViewProvider("coder.chatView", sidebarProvider, {
+            webviewOptions: {
+                retainContextWhenHidden: true
+            }
+        })
     );
 
     // ২. কমান্ড রেজিস্টার করা (Sidebar বা Command Palette থেকে কল করা যাবে)
@@ -19,7 +23,9 @@ export function activate(context: vscode.ExtensionContext) {
             prompt: "What task should the Agent perform?"
         });
 
-        if (!userPrompt) return;
+        if (!userPrompt) {
+            return;
+        }
         await runAgentLoop(userPrompt);
     });
 
@@ -40,7 +46,9 @@ async function runAgentLoop(prompt: string) {
 
         while (!isTaskFinished && iterationCount < MAX_ITERATIONS) {
             // ইউজার যদি 'Cancel' ক্লিক করে
-            if (token.isCancellationRequested) break;
+            if (token.isCancellationRequested) {
+                break;
+            }
 
             try {
                 const editor = vscode.window.activeTextEditor;

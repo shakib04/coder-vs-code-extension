@@ -2,15 +2,37 @@
 import * as vscode from 'vscode';
 
 export class SidebarProvider implements vscode.WebviewViewProvider {
+    private _view?: vscode.WebviewView;
+    private _currentPrompt = '';
+
     constructor(private readonly _extensionUri: vscode.Uri) {}
 
     resolveWebviewView(webviewView: vscode.WebviewView) {
+        this._view = webviewView;
         webviewView.webview.options = {
             enableScripts: true,
             localResourceRoots: [this._extensionUri]
         };
 
-        webviewView.webview.html = `
+        webviewView.webview.html = this.getHtml();
+
+        webviewView.webview.onDidReceiveMessage(data => {
+            if (data.type === 'promptChanged') {
+                this._currentPrompt = data.value ?? '';
+                return;
+            }
+
+            if (data.type === 'ask') {
+                this._currentPrompt = data.value ?? '';
+                vscode.commands.executeCommand('coder.runAgent', this._currentPrompt);
+            }
+        });
+    }
+
+    private getHtml() {
+        const escapedPrompt = this.escapeHtml(this._currentPrompt);
+
+        return `
             <!DOCTYPE html>
             <html lang="en">
             <head>
@@ -22,25 +44,42 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 </style>
             </head>
             <body>
-                <input type="text" id="prompt" placeholder="Ask the agent..." />
+                <input type="text" id="prompt" placeholder="Ask the agent..." value="${escapedPrompt}" />
                 <button id="askBtn">Ask Agent</button>
                 <div id="log"></div>
                 <script>
                     const vscode = acquireVsCodeApi();
+                    const promptInput = document.getElementById('prompt');
+                    const savedState = vscode.getState();
+
+                    if (savedState && typeof savedState.prompt === 'string') {
+                        promptInput.value = savedState.prompt;
+                    }
+
+                    const syncPromptState = () => {
+                        const value = promptInput.value;
+                        vscode.setState({ prompt: value });
+                        vscode.postMessage({ type: 'promptChanged', value });
+                    };
+
+                    promptInput.addEventListener('input', syncPromptState);
+
                     document.getElementById('askBtn').addEventListener('click', () => {
-                        const val = document.getElementById('prompt').value;
+                        const val = promptInput.value;
+                        vscode.setState({ prompt: val });
                         vscode.postMessage({ type: 'ask', value: val });
                     });
                 </script>
             </body>
             </html>
         `;
+    }
 
-        webviewView.webview.onDidReceiveMessage(data => {
-            if (data.type === 'ask') {
-                // Call the command we defined in extension.ts
-                vscode.commands.executeCommand('coder.runAgent', data.value);
-            }
-        });
+    private escapeHtml(value: string) {
+        return value
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
     }
 }
