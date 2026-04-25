@@ -11,6 +11,7 @@
   ],
   "activationEvents": [
     "onView:coder.chatView",
+    "onView:coder.agentView",
     "onCommand:coder.runAgent"
   ],
   "main": "./dist/extension.js",
@@ -35,7 +36,12 @@
         {
           "type": "webview",
           "id": "coder.chatView",
-          "name": "Agent Chat"
+          "name": "Chat"
+        },
+        {
+          "type": "webview",
+          "id": "coder.agentView",
+          "name": "Agent"
         }
       ]
     }

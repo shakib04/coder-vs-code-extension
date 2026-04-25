@@ -2,15 +2,24 @@
 
 import * as vscode from 'vscode';
 import axios from 'axios';
-import { SidebarProvider } from './SidebarProvider';
 import { handleWriteFile } from './FileManager';
+import { AgentViewProvider } from './providers/AgentViewProvider';
+import { ChatViewProvider } from './providers/ChatViewProvider';
+import { AgentSession } from './state/AgentSession';
 
 export function activate(context: vscode.ExtensionContext) {
-    const sidebarProvider = new SidebarProvider(context.extensionUri);
+    const session = new AgentSession();
+    const chatViewProvider = new ChatViewProvider(session);
+    const agentViewProvider = new AgentViewProvider(session);
 
-    // ১. সাইডবার রেজিস্টার করা
+    // ১. সাইডবার ভিউগুলো রেজিস্টার করা
     context.subscriptions.push(
-        vscode.window.registerWebviewViewProvider("coder.chatView", sidebarProvider, {
+        vscode.window.registerWebviewViewProvider("coder.chatView", chatViewProvider, {
+            webviewOptions: {
+                retainContextWhenHidden: true
+            }
+        }),
+        vscode.window.registerWebviewViewProvider("coder.agentView", agentViewProvider, {
             webviewOptions: {
                 retainContextWhenHidden: true
             }
@@ -26,15 +35,16 @@ export function activate(context: vscode.ExtensionContext) {
         if (!userPrompt) {
             return;
         }
-        sidebarProvider.addUserMessage(userPrompt);
-        sidebarProvider.setRunning(true, "Planning next step");
-        await runAgentLoop(userPrompt, sidebarProvider);
+        session.addUserMessage(userPrompt);
+        session.addActivity('Task queued', userPrompt);
+        session.setRunning(true, "Planning next step");
+        await runAgentLoop(userPrompt, session);
     });
 
     context.subscriptions.push(disposable);
 }
 
-async function runAgentLoop(prompt: string, sidebarProvider: SidebarProvider) {
+async function runAgentLoop(prompt: string, session: AgentSession) {
     const API_URL = "http://localhost:8081/api/code";
     let isTaskFinished = false;
     let iterationCount = 0;
@@ -49,15 +59,20 @@ async function runAgentLoop(prompt: string, sidebarProvider: SidebarProvider) {
         while (!isTaskFinished && iterationCount < MAX_ITERATIONS) {
             // ইউজার যদি 'Cancel' ক্লিক করে
             if (token.isCancellationRequested) {
-                sidebarProvider.setStatus("Cancelled");
-                sidebarProvider.addAssistantMessage("Stopped the current run.");
+                session.setStatus("Cancelled");
+                session.addActivity('Run cancelled', 'The current task was stopped from the progress notification.');
+                session.addAssistantMessage("Stopped the current run.");
                 break;
             }
 
             try {
                 const editor = vscode.window.activeTextEditor;
                 const contextCode = editor ? editor.document.getText() : "";
-                sidebarProvider.setStatus(`Reviewing ${editor?.document.fileName ? vscode.workspace.asRelativePath(editor.document.fileName) : 'current workspace'}`);
+                const currentTarget = editor?.document.fileName
+                    ? vscode.workspace.asRelativePath(editor.document.fileName)
+                    : 'current workspace';
+                session.setStatus(`Reviewing ${currentTarget}`);
+                session.addActivity('Context synced', `Using ${currentTarget} for iteration ${iterationCount + 1}.`);
 
                 // এপিআই কল
                 const response = await axios.post(API_URL, {
@@ -73,22 +88,25 @@ async function runAgentLoop(prompt: string, sidebarProvider: SidebarProvider) {
 
                 if (message) {
                     progress.report({ message: message });
-                    sidebarProvider.setStatus(message);
+                    session.setStatus(message);
                 }
 
                 // এপিআই-এর ইন্সট্রাকশন অনুযায়ী কাজ করা
                 if (action === 'write_file' && content) {
                     const finalPath = targetPath || editor?.document.fileName || "new_file.ts";
                     await handleWriteFile(content, finalPath);
-                    sidebarProvider.addAssistantMessage(`Updated ${vscode.workspace.asRelativePath(finalPath)}.`);
+                    session.addActivity('File updated', vscode.workspace.asRelativePath(finalPath));
+                    session.addAssistantMessage(`Updated ${vscode.workspace.asRelativePath(finalPath)}.`);
                 } else if (action === 'run_terminal' && command) {
                     await handleTerminalCommand(command);
-                    sidebarProvider.addAssistantMessage(`Ran terminal command: ${command}`);
+                    session.addActivity('Terminal command', command);
+                    session.addAssistantMessage(`Ran terminal command: ${command}`);
                 } else if (action === 'stop' || !action) {
                     isTaskFinished = true;
-                    sidebarProvider.addAssistantMessage(message || "Task complete.");
-                    sidebarProvider.clearPrompt();
-                    sidebarProvider.setRunning(false, "Finished");
+                    session.addActivity('Run complete', message || 'Task complete.');
+                    session.addAssistantMessage(message || "Task complete.");
+                    session.clearPrompt();
+                    session.setRunning(false, "Finished");
                     vscode.window.showInformationMessage("✅ Agent has finished the task!");
                     break;
                 }
@@ -99,22 +117,24 @@ async function runAgentLoop(prompt: string, sidebarProvider: SidebarProvider) {
                 await new Promise(resolve => setTimeout(resolve, 1000));
 
             } catch (error: any) {
-                sidebarProvider.addAssistantMessage(`Agent error: ${error.message}`);
-                sidebarProvider.setRunning(false, "Error");
+                session.addActivity('Run failed', error.message);
+                session.addAssistantMessage(`Agent error: ${error.message}`);
+                session.setRunning(false, "Error");
                 vscode.window.showErrorMessage("Agent Error: " + error.message);
                 isTaskFinished = true;
             }
         }
 
         if (iterationCount >= MAX_ITERATIONS && !isTaskFinished) {
-            sidebarProvider.addAssistantMessage("Stopped after reaching the maximum number of iterations.");
-            sidebarProvider.setRunning(false, "Iteration limit reached");
+            session.addActivity('Iteration limit reached', 'The agent stopped after hitting the maximum loop count.');
+            session.addAssistantMessage("Stopped after reaching the maximum number of iterations.");
+            session.setRunning(false, "Iteration limit reached");
             vscode.window.showWarningMessage("Agent stopped: Maximum iterations reached.");
         }
     });
 
     if (!isTaskFinished) {
-        sidebarProvider.setRunning(false, "Ready");
+        session.setRunning(false, "Ready");
     }
 }
 
