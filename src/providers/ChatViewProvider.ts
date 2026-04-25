@@ -100,6 +100,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                         gap: 4px;
                     }
 
+                    .topbar {
+                        display: flex;
+                        align-items: flex-start;
+                        justify-content: space-between;
+                        gap: 12px;
+                    }
+
                     .eyebrow {
                         font-size: 11px;
                         letter-spacing: 0.08em;
@@ -117,6 +124,33 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                         font-size: 12px;
                         line-height: 1.45;
                         color: var(--vscode-descriptionForeground);
+                    }
+
+                    .status {
+                        flex: 0 0 auto;
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 8px;
+                        min-height: 32px;
+                        padding: 8px 10px;
+                        border: 1px solid var(--vscode-widget-border, transparent);
+                        border-radius: 8px;
+                        background: color-mix(in srgb, var(--vscode-editor-background) 84%, transparent);
+                        color: var(--vscode-foreground);
+                        font-size: 12px;
+                    }
+
+                    .status-dot {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 999px;
+                        background: var(--vscode-terminal-ansiGreen);
+                        box-shadow: 0 0 0 3px color-mix(in srgb, var(--vscode-terminal-ansiGreen) 16%, transparent);
+                    }
+
+                    .status[data-running="true"] .status-dot {
+                        background: var(--vscode-terminal-ansiYellow);
+                        box-shadow: 0 0 0 3px color-mix(in srgb, var(--vscode-terminal-ansiYellow) 18%, transparent);
                     }
 
                     .quick-prompts {
@@ -217,6 +251,35 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                         word-break: break-word;
                     }
 
+                    .message-text[data-format="html"] {
+                        white-space: normal;
+                    }
+
+                    .message-text[data-format="html"] pre {
+                        overflow-x: auto;
+                        padding: 10px;
+                        border-radius: 8px;
+                        background: color-mix(in srgb, var(--vscode-editor-background) 88%, black);
+                    }
+
+                    .message-text[data-format="html"] code {
+                        font-family: var(--vscode-editor-font-family);
+                    }
+
+                    .message-text[data-format="html"] p:first-child,
+                    .message-text[data-format="html"] h1:first-child,
+                    .message-text[data-format="html"] h2:first-child,
+                    .message-text[data-format="html"] h3:first-child {
+                        margin-top: 0;
+                    }
+
+                    .message-text[data-format="html"] p:last-child,
+                    .message-text[data-format="html"] ul:last-child,
+                    .message-text[data-format="html"] ol:last-child,
+                    .message-text[data-format="html"] pre:last-child {
+                        margin-bottom: 0;
+                    }
+
                     .composer {
                         border: 1px solid var(--vscode-input-border);
                         border-radius: 8px;
@@ -293,10 +356,16 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
             </head>
             <body>
                 <div class="app">
-                    <div class="hero">
-                        <div class="eyebrow">Chat</div>
-                        <div class="title">Talk To Your Workspace</div>
-                        <div class="subtitle">Keep the task thread alive while you move across files and edits.</div>
+                    <div class="topbar">
+                        <div class="hero">
+                            <div class="eyebrow">Chat</div>
+                            <div class="title">Talk To Your Workspace</div>
+                            <div class="subtitle">Keep the task thread alive while you move across files and edits.</div>
+                        </div>
+                        <div id="status" class="status" data-running="false">
+                            <span class="status-dot"></span>
+                            <span id="statusText">Ready</span>
+                        </div>
                     </div>
 
                     <div class="quick-prompts">
@@ -336,6 +405,35 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                     const clearFilesBtn = document.getElementById('clearFilesBtn');
                     const fileList = document.getElementById('fileList');
                     const thread = document.getElementById('thread');
+                    const statusEl = document.getElementById('status');
+                    const statusTextEl = document.getElementById('statusText');
+
+                    const sanitizeHtml = (html) => {
+                        const template = document.createElement('template');
+                        template.innerHTML = html;
+
+                        for (const element of template.content.querySelectorAll('script, iframe, object, embed, link, meta')) {
+                            element.remove();
+                        }
+
+                        for (const element of template.content.querySelectorAll('*')) {
+                            for (const attribute of [...element.attributes]) {
+                                const name = attribute.name.toLowerCase();
+                                const value = attribute.value.trim().toLowerCase();
+
+                                if (name.startsWith('on')) {
+                                    element.removeAttribute(attribute.name);
+                                    continue;
+                                }
+
+                                if ((name === 'href' || name === 'src') && value.startsWith('javascript:')) {
+                                    element.removeAttribute(attribute.name);
+                                }
+                            }
+                        }
+
+                        return template.innerHTML;
+                    };
 
                     const renderThread = (history) => {
                         thread.replaceChildren();
@@ -351,7 +449,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
                             const text = document.createElement('div');
                             text.className = 'message-text';
-                            text.textContent = entry.text;
+                            text.dataset.format = entry.format === 'html' ? 'html' : 'text';
+
+                            if (entry.format === 'html' && entry.role === 'assistant') {
+                                text.innerHTML = sanitizeHtml(entry.text);
+                            } else {
+                                text.textContent = entry.text;
+                            }
 
                             message.append(role, text);
                             thread.appendChild(message);
@@ -424,11 +528,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                             return;
                         }
 
-                        const { prompt, history, isRunning, selectedFiles } = event.data;
+                        const { prompt, history, isRunning, selectedFiles, statusText } = event.data;
                         promptInput.value = typeof prompt === 'string' ? prompt : '';
                         askBtn.disabled = Boolean(isRunning);
                         pickFilesBtn.disabled = Boolean(isRunning);
                         clearFilesBtn.disabled = Boolean(isRunning);
+                        statusEl.dataset.running = String(Boolean(isRunning));
+                        statusTextEl.textContent = typeof statusText === 'string' ? statusText : 'Ready';
                         renderThread(Array.isArray(history) ? history : []);
                         renderSelectedFiles(selectedFiles);
                     });

@@ -1,6 +1,7 @@
 export type ChatRole = 'user' | 'assistant';
 
 export type ChatEntry = {
+    format?: 'text' | 'html';
     role: ChatRole;
     text: string;
 };
@@ -96,13 +97,13 @@ export class AgentSession {
     }
 
     addUserMessage(text: string) {
-        this.history.push({ role: 'user', text });
+        this.history.push({ role: 'user', text, format: 'text' });
         this.trimHistory();
         this.emit();
     }
 
-    addAssistantMessage(text: string) {
-        this.history.push({ role: 'assistant', text });
+    addAssistantMessage(text: string, format: 'text' | 'html' = 'text') {
+        this.history.push({ role: 'assistant', text, format });
         this.trimHistory();
         this.emit();
     }

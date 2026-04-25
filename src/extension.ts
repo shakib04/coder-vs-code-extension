@@ -182,10 +182,10 @@ async function runChatRequest(prompt: string, session: AgentSession) {
             selectedFiles: contextSelection.selectedFiles
         });
 
-        const responseData = typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
+        const responseData = parseChatResponse(response.data);
         const reply = extractChatMessage(responseData);
 
-        session.addAssistantMessage(reply);
+        session.addAssistantMessage(reply, 'html');
         session.addActivity('Chat response', reply);
         session.clearPrompt();
         session.setRunning(false, "Ready");
@@ -304,4 +304,25 @@ function extractChatMessage(responseData: any) {
     }
 
     return JSON.stringify(responseData);
+}
+
+function parseChatResponse(responseData: unknown) {
+    if (typeof responseData !== 'string') {
+        return responseData;
+    }
+
+    const trimmedResponse = responseData.trim();
+    if (!trimmedResponse) {
+        return '';
+    }
+
+    if (trimmedResponse.startsWith('{') || trimmedResponse.startsWith('[')) {
+        try {
+            return JSON.parse(trimmedResponse);
+        } catch {
+            return responseData;
+        }
+    }
+
+    return responseData;
 }
