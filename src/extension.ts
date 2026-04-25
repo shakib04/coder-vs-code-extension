@@ -170,31 +170,41 @@ async function runAgentLoop(prompt: string, session: AgentSession) {
 async function runChatRequest(prompt: string, session: AgentSession) {
     const API_URL = "http://localhost:8081/api/code/chat";
 
-    try {
-        const contextSelection = await getAgentContext(session.getSnapshot().selectedFiles);
-        session.setStatus(`Chatting with ${contextSelection.label}`);
-        session.addActivity('Chat context', contextSelection.label);
+    await vscode.window.withProgress({
+        location: vscode.ProgressLocation.Notification,
+        title: "Chat Running...",
+        cancellable: false
+    }, async progress => {
+        try {
+            const contextSelection = await getAgentContext(session.getSnapshot().selectedFiles);
+            const contextLabel = `Chatting with ${contextSelection.label}`;
+            session.setStatus(contextLabel);
+            session.addActivity('Chat context', contextSelection.label);
+            progress.report({ message: contextLabel });
 
-        const response = await axios.post(API_URL, {
-            prompt: prompt,
-            context: contextSelection.context,
-            filePath: contextSelection.primaryFilePath,
-            selectedFiles: contextSelection.selectedFiles
-        });
+            const response = await axios.post(API_URL, {
+                prompt: prompt,
+                context: contextSelection.context,
+                filePath: contextSelection.primaryFilePath,
+                selectedFiles: contextSelection.selectedFiles
+            });
 
-        const responseData = parseChatResponse(response.data);
-        const reply = extractChatMessage(responseData);
+            const responseData = parseChatResponse(response.data);
+            const reply = extractChatMessage(responseData);
 
-        session.addAssistantMessage(reply, 'html');
-        session.addActivity('Chat response', reply);
-        session.clearPrompt();
-        session.setRunning(false, "Ready");
-    } catch (error: any) {
-        session.addActivity('Chat failed', error.message);
-        session.addAssistantMessage(`Chat error: ${error.message}`);
-        session.setRunning(false, "Error");
-        vscode.window.showErrorMessage("Chat Error: " + error.message);
-    }
+            progress.report({ message: "Rendering response" });
+            session.addAssistantMessage(reply, 'html');
+            session.addActivity('Chat response', reply);
+            session.clearPrompt();
+            session.setRunning(false, "Ready");
+            vscode.window.showInformationMessage("Chat response received successfully.");
+        } catch (error: any) {
+            session.addActivity('Chat failed', error.message);
+            session.addAssistantMessage(`Chat error: ${error.message}`);
+            session.setRunning(false, "Error");
+            vscode.window.showErrorMessage("Chat Error: " + error.message);
+        }
+    });
 }
 
 
