@@ -40,6 +40,16 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
             if (data.type === 'quickPrompt') {
                 this.session.setPrompt(data.value ?? '');
+                return;
+            }
+
+            if (data.type === 'pickFiles') {
+                vscode.commands.executeCommand('coder.selectContextFiles');
+                return;
+            }
+
+            if (data.type === 'clearFiles') {
+                this.session.clearSelectedFiles();
             }
         });
     }
@@ -121,6 +131,16 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                         display: none;
                     }
 
+                    .context-bar {
+                        display: grid;
+                        gap: 8px;
+                    }
+
+                    .context-actions {
+                        display: flex;
+                        gap: 8px;
+                    }
+
                     .chip {
                         flex: 0 0 auto;
                         border: 1px solid var(--vscode-widget-border, var(--vscode-input-border));
@@ -135,6 +155,28 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
                     .chip:hover {
                         background: color-mix(in srgb, var(--vscode-button-background) 12%, var(--vscode-editor-background));
+                    }
+
+                    .file-list {
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: 8px;
+                    }
+
+                    .file-pill {
+                        display: inline-flex;
+                        align-items: center;
+                        max-width: 100%;
+                        border: 1px solid var(--vscode-widget-border, var(--vscode-input-border));
+                        border-radius: 999px;
+                        padding: 6px 10px;
+                        font-size: 12px;
+                        background: color-mix(in srgb, var(--vscode-button-background) 10%, var(--vscode-editor-background));
+                    }
+
+                    .file-empty {
+                        font-size: 12px;
+                        color: var(--vscode-descriptionForeground);
                     }
 
                     .thread {
@@ -263,6 +305,14 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                         <button class="chip" data-prompt="Add tests for the current feature and patch failures.">Add tests</button>
                     </div>
 
+                    <div class="context-bar">
+                        <div class="context-actions">
+                            <button id="pickFilesBtn" class="ghost-button" type="button">Select Files</button>
+                            <button id="clearFilesBtn" class="ghost-button" type="button">Clear Files</button>
+                        </div>
+                        <div id="fileList" class="file-list"></div>
+                    </div>
+
                     <div id="thread" class="thread"></div>
 
                     <div class="composer">
@@ -282,6 +332,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                     const promptInput = document.getElementById('prompt');
                     const askBtn = document.getElementById('askBtn');
                     const clearBtn = document.getElementById('clearBtn');
+                    const pickFilesBtn = document.getElementById('pickFilesBtn');
+                    const clearFilesBtn = document.getElementById('clearFilesBtn');
+                    const fileList = document.getElementById('fileList');
                     const thread = document.getElementById('thread');
 
                     const renderThread = (history) => {
@@ -307,6 +360,25 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                         thread.scrollTop = thread.scrollHeight;
                     };
 
+                    const renderSelectedFiles = (selectedFiles) => {
+                        fileList.replaceChildren();
+
+                        if (!Array.isArray(selectedFiles) || selectedFiles.length === 0) {
+                            const empty = document.createElement('div');
+                            empty.className = 'file-empty';
+                            empty.textContent = 'Using the active editor when no files are selected.';
+                            fileList.appendChild(empty);
+                            return;
+                        }
+
+                        for (const file of selectedFiles) {
+                            const pill = document.createElement('div');
+                            pill.className = 'file-pill';
+                            pill.textContent = file;
+                            fileList.appendChild(pill);
+                        }
+                    };
+
                     const syncPromptState = () => {
                         vscode.postMessage({ type: 'promptChanged', value: promptInput.value });
                     };
@@ -329,6 +401,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                     });
 
                     askBtn.addEventListener('click', submitPrompt);
+                    pickFilesBtn.addEventListener('click', () => vscode.postMessage({ type: 'pickFiles' }));
+                    clearFilesBtn.addEventListener('click', () => vscode.postMessage({ type: 'clearFiles' }));
 
                     clearBtn.addEventListener('click', () => {
                         promptInput.value = '';
@@ -350,10 +424,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                             return;
                         }
 
-                        const { prompt, history, isRunning } = event.data;
+                        const { prompt, history, isRunning, selectedFiles } = event.data;
                         promptInput.value = typeof prompt === 'string' ? prompt : '';
                         askBtn.disabled = Boolean(isRunning);
+                        pickFilesBtn.disabled = Boolean(isRunning);
+                        clearFilesBtn.disabled = Boolean(isRunning);
                         renderThread(Array.isArray(history) ? history : []);
+                        renderSelectedFiles(selectedFiles);
                     });
                 </script>
             </body>

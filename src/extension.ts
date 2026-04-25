@@ -41,7 +41,22 @@ export function activate(context: vscode.ExtensionContext) {
         await runAgentLoop(userPrompt, session);
     });
 
-    context.subscriptions.push(disposable);
+    const selectFilesDisposable = vscode.commands.registerCommand('coder.selectContextFiles', async () => {
+        const selectedFiles = await pickContextFiles(session.getSnapshot().selectedFiles);
+        if (!selectedFiles) {
+            return;
+        }
+
+        session.setSelectedFiles(selectedFiles);
+
+        if (selectedFiles.length > 0) {
+            session.addActivity('Context files selected', selectedFiles.join(', '));
+        } else {
+            session.addActivity('Context files cleared', 'The agent will fall back to the active editor.');
+        }
+    });
+
+    context.subscriptions.push(disposable, selectFilesDisposable);
 }
 
 async function runAgentLoop(prompt: string, session: AgentSession) {
@@ -66,11 +81,9 @@ async function runAgentLoop(prompt: string, session: AgentSession) {
             }
 
             try {
-                const editor = vscode.window.activeTextEditor;
-                const contextCode = editor ? editor.document.getText() : "";
-                const currentTarget = editor?.document.fileName
-                    ? vscode.workspace.asRelativePath(editor.document.fileName)
-                    : 'current workspace';
+                const contextSelection = await getAgentContext(session.getSnapshot().selectedFiles);
+                const contextCode = contextSelection.context;
+                const currentTarget = contextSelection.label;
                 session.setStatus(`Reviewing ${currentTarget}`);
                 session.addActivity('Context synced', `Using ${currentTarget} for iteration ${iterationCount + 1}.`);
 
@@ -78,7 +91,8 @@ async function runAgentLoop(prompt: string, session: AgentSession) {
                 const response = await axios.post(API_URL, {
                     prompt: prompt,
                     context: contextCode,
-                    filePath: editor?.document.fileName,
+                    filePath: contextSelection.primaryFilePath,
+                    selectedFiles: contextSelection.selectedFiles,
                     iteration: iterationCount
                 });
 
@@ -93,7 +107,7 @@ async function runAgentLoop(prompt: string, session: AgentSession) {
 
                 // এপিআই-এর ইন্সট্রাকশন অনুযায়ী কাজ করা
                 if (action === 'write_file' && content) {
-                    const finalPath = targetPath || editor?.document.fileName || "new_file.ts";
+                    const finalPath = targetPath || contextSelection.primaryFilePath || "new_file.ts";
                     await handleWriteFile(content, finalPath);
                     session.addActivity('File updated', vscode.workspace.asRelativePath(finalPath));
                     session.addAssistantMessage(`Updated ${vscode.workspace.asRelativePath(finalPath)}.`);
@@ -150,4 +164,79 @@ async function handleTerminalCommand(command: string) {
     }
     agentTerminal.show();
     agentTerminal.sendText(command);
+}
+
+async function pickContextFiles(currentSelection: string[]) {
+    const workspaceFiles = await vscode.workspace.findFiles(
+        '**/*',
+        '**/{node_modules,dist,out,.git,coverage,.next}/**',
+        300
+    );
+
+    const items = workspaceFiles.map(file => {
+        const relativePath = vscode.workspace.asRelativePath(file);
+        return {
+            label: relativePath,
+            picked: currentSelection.includes(relativePath),
+            uri: file
+        };
+    });
+
+    const pickedItems = await vscode.window.showQuickPick(items, {
+        canPickMany: true,
+        title: 'Select files for agent context',
+        placeHolder: 'Choose one or more files to include in the agent run'
+    });
+
+    if (!pickedItems) {
+        return undefined;
+    }
+
+    return pickedItems.map(item => item.label);
+}
+
+async function getAgentContext(selectedFiles: string[]) {
+    if (selectedFiles.length > 0) {
+        const contextParts: string[] = [];
+        const resolvedFiles: string[] = [];
+
+        for (const relativePath of selectedFiles) {
+            const fileUri = getWorkspaceFileUri(relativePath);
+            if (!fileUri) {
+                continue;
+            }
+
+            const content = await vscode.workspace.fs.readFile(fileUri);
+            contextParts.push(`FILE: ${relativePath}\n${Buffer.from(content).toString('utf8')}`);
+            resolvedFiles.push(fileUri.fsPath);
+        }
+
+        if (contextParts.length > 0) {
+            return {
+                context: contextParts.join('\n\n'),
+                label: selectedFiles.join(', '),
+                primaryFilePath: resolvedFiles[0],
+                selectedFiles: resolvedFiles
+            };
+        }
+    }
+
+    const editor = vscode.window.activeTextEditor;
+    return {
+        context: editor ? editor.document.getText() : '',
+        label: editor?.document.fileName
+            ? vscode.workspace.asRelativePath(editor.document.fileName)
+            : 'current workspace',
+        primaryFilePath: editor?.document.fileName,
+        selectedFiles: editor?.document.fileName ? [editor.document.fileName] : []
+    };
+}
+
+function getWorkspaceFileUri(relativePath: string) {
+    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+    if (!workspaceFolder) {
+        return undefined;
+    }
+
+    return vscode.Uri.joinPath(workspaceFolder.uri, relativePath);
 }

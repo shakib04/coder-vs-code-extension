@@ -14,6 +14,7 @@ export type AgentSessionSnapshot = {
     prompt: string;
     statusText: string;
     isRunning: boolean;
+    selectedFiles: string[];
     history: ChatEntry[];
     activity: AgentActivityEntry[];
 };
@@ -24,6 +25,7 @@ export class AgentSession {
     private prompt = '';
     private statusText = 'Ready';
     private isRunning = false;
+    private selectedFiles: string[] = [];
     private history: ChatEntry[] = [
         {
             role: 'assistant',
@@ -52,6 +54,7 @@ export class AgentSession {
             prompt: this.prompt,
             statusText: this.statusText,
             isRunning: this.isRunning,
+            selectedFiles: [...this.selectedFiles],
             history: [...this.history],
             activity: [...this.activity]
         };
@@ -64,6 +67,16 @@ export class AgentSession {
 
     clearPrompt() {
         this.prompt = '';
+        this.emit();
+    }
+
+    setSelectedFiles(selectedFiles: string[]) {
+        this.selectedFiles = [...selectedFiles];
+        this.emit();
+    }
+
+    clearSelectedFiles() {
+        this.selectedFiles = [];
         this.emit();
     }
 

@@ -35,6 +35,16 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
                 const prompt = (data.value ?? '').trim();
                 this.session.setPrompt(prompt);
                 vscode.commands.executeCommand('coder.runAgent', prompt);
+                return;
+            }
+
+            if (data.type === 'pickFiles') {
+                vscode.commands.executeCommand('coder.selectContextFiles');
+                return;
+            }
+
+            if (data.type === 'clearFiles') {
+                this.session.clearSelectedFiles();
             }
         });
     }
@@ -169,6 +179,28 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
                         word-break: break-word;
                     }
 
+                    .file-list {
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: 8px;
+                    }
+
+                    .file-pill {
+                        display: inline-flex;
+                        align-items: center;
+                        max-width: 100%;
+                        border: 1px solid var(--vscode-widget-border, var(--vscode-input-border));
+                        border-radius: 999px;
+                        padding: 6px 10px;
+                        font-size: 12px;
+                        background: color-mix(in srgb, var(--vscode-button-background) 10%, var(--vscode-editor-background));
+                    }
+
+                    .file-empty {
+                        font-size: 12px;
+                        color: var(--vscode-descriptionForeground);
+                    }
+
                     .activity-list {
                         display: grid;
                         gap: 8px;
@@ -295,6 +327,15 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
                         <div id="draftText" class="draft-text">No draft yet.</div>
                     </div>
 
+                    <div class="panel draft">
+                        <div class="draft-label">Selected Files</div>
+                        <div class="actions">
+                            <button id="pickFilesBtn" class="ghost-button" type="button">Select Files</button>
+                            <button id="clearFilesBtn" class="ghost-button" type="button">Clear Files</button>
+                        </div>
+                        <div id="fileList" class="file-list"></div>
+                    </div>
+
                     <div class="composer">
                         <textarea id="prompt" placeholder="Send a task from the Agent view..."></textarea>
                         <div class="composer-footer">
@@ -320,6 +361,9 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
                     const promptInput = document.getElementById('prompt');
                     const askBtn = document.getElementById('askBtn');
                     const clearBtn = document.getElementById('clearBtn');
+                    const pickFilesBtn = document.getElementById('pickFilesBtn');
+                    const clearFilesBtn = document.getElementById('clearFilesBtn');
+                    const fileList = document.getElementById('fileList');
                     const activityList = document.getElementById('activityList');
 
                     const renderActivity = (activity) => {
@@ -339,6 +383,25 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
 
                             item.append(label, detail);
                             activityList.appendChild(item);
+                        }
+                    };
+
+                    const renderSelectedFiles = (selectedFiles) => {
+                        fileList.replaceChildren();
+
+                        if (!Array.isArray(selectedFiles) || selectedFiles.length === 0) {
+                            const empty = document.createElement('div');
+                            empty.className = 'file-empty';
+                            empty.textContent = 'Using the active editor when no files are selected.';
+                            fileList.appendChild(empty);
+                            return;
+                        }
+
+                        for (const file of selectedFiles) {
+                            const pill = document.createElement('div');
+                            pill.className = 'file-pill';
+                            pill.textContent = file;
+                            fileList.appendChild(pill);
                         }
                     };
 
@@ -364,6 +427,8 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
                     });
 
                     askBtn.addEventListener('click', submitPrompt);
+                    pickFilesBtn.addEventListener('click', () => vscode.postMessage({ type: 'pickFiles' }));
+                    clearFilesBtn.addEventListener('click', () => vscode.postMessage({ type: 'clearFiles' }));
                     clearBtn.addEventListener('click', () => {
                         promptInput.value = '';
                         syncPromptState();
@@ -375,12 +440,15 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
                             return;
                         }
 
-                        const { prompt, statusText: stateText, isRunning, activity } = event.data;
+                        const { prompt, statusText: stateText, isRunning, activity, selectedFiles } = event.data;
                         statusRow.dataset.running = String(Boolean(isRunning));
                         statusText.textContent = typeof stateText === 'string' ? stateText : 'Ready';
                         draftText.textContent = prompt || 'No draft yet.';
                         promptInput.value = typeof prompt === 'string' ? prompt : '';
                         askBtn.disabled = Boolean(isRunning);
+                        pickFilesBtn.disabled = Boolean(isRunning);
+                        clearFilesBtn.disabled = Boolean(isRunning);
+                        renderSelectedFiles(selectedFiles);
                         renderActivity(Array.isArray(activity) ? activity : []);
                     });
                 </script>
