@@ -440,7 +440,7 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
                             return;
                         }
 
-                        const { prompt, statusText: stateText, isRunning, activity, selectedFiles } = event.data;
+                        const { prompt, statusText: stateText, isRunning, agentActivity, selectedFiles } = event.data;
                         statusRow.dataset.running = String(Boolean(isRunning));
                         statusText.textContent = typeof stateText === 'string' ? stateText : 'Ready';
                         draftText.textContent = prompt || 'No draft yet.';
@@ -449,7 +449,7 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
                         pickFilesBtn.disabled = Boolean(isRunning);
                         clearFilesBtn.disabled = Boolean(isRunning);
                         renderSelectedFiles(selectedFiles);
-                        renderActivity(Array.isArray(activity) ? activity : []);
+                        renderActivity(Array.isArray(agentActivity) ? agentActivity : []);
                     });
                 </script>
             </body>

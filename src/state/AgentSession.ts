@@ -17,7 +17,8 @@ export type AgentSessionSnapshot = {
     isRunning: boolean;
     selectedFiles: string[];
     history: ChatEntry[];
-    activity: AgentActivityEntry[];
+    chatActivity: AgentActivityEntry[];
+    agentActivity: AgentActivityEntry[];
 };
 
 type SessionListener = (snapshot: AgentSessionSnapshot) => void;
@@ -33,7 +34,13 @@ export class AgentSession {
             text: 'Describe a change, bug fix, or refactor and I will keep working through it.'
         }
     ];
-    private activity: AgentActivityEntry[] = [
+    private chatActivity: AgentActivityEntry[] = [
+        {
+            label: 'Chat ready',
+            detail: 'Ask a question and the reply will appear here.'
+        }
+    ];
+    private agentActivity: AgentActivityEntry[] = [
         {
             label: 'Session ready',
             detail: 'Open a file, write a prompt, and send a task to the agent.'
@@ -57,7 +64,8 @@ export class AgentSession {
             isRunning: this.isRunning,
             selectedFiles: [...this.selectedFiles],
             history: [...this.history],
-            activity: [...this.activity]
+            chatActivity: [...this.chatActivity],
+            agentActivity: [...this.agentActivity]
         };
     }
 
@@ -108,9 +116,15 @@ export class AgentSession {
         this.emit();
     }
 
-    addActivity(label: string, detail: string) {
-        this.activity.unshift({ label, detail });
-        this.trimActivity();
+    addChatActivity(label: string, detail: string) {
+        this.chatActivity.unshift({ label, detail });
+        this.trimChatActivity();
+        this.emit();
+    }
+
+    addAgentActivity(label: string, detail: string) {
+        this.agentActivity.unshift({ label, detail });
+        this.trimAgentActivity();
         this.emit();
     }
 
@@ -121,10 +135,17 @@ export class AgentSession {
         }
     }
 
-    private trimActivity() {
+    private trimChatActivity() {
         const maxEntries = 12;
-        if (this.activity.length > maxEntries) {
-            this.activity = this.activity.slice(0, maxEntries);
+        if (this.chatActivity.length > maxEntries) {
+            this.chatActivity = this.chatActivity.slice(0, maxEntries);
+        }
+    }
+
+    private trimAgentActivity() {
+        const maxEntries = 12;
+        if (this.agentActivity.length > maxEntries) {
+            this.agentActivity = this.agentActivity.slice(0, maxEntries);
         }
     }
 

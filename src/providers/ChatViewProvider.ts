@@ -89,7 +89,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
                     .app {
                         display: grid;
-                        grid-template-rows: auto auto 1fr auto;
+                        grid-template-rows: auto auto auto 1fr auto;
                         min-height: 100vh;
                         gap: 12px;
                         padding: 14px;
@@ -166,13 +166,16 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                     }
 
                     .context-bar {
-                        display: grid;
+                        display: flex;
+                        align-items: center;
                         gap: 8px;
+                        min-width: 0;
                     }
 
                     .context-actions {
                         display: flex;
                         gap: 8px;
+                        flex: 0 0 auto;
                     }
 
                     .chip {
@@ -193,24 +196,72 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
                     .file-list {
                         display: flex;
-                        flex-wrap: wrap;
-                        gap: 8px;
+                        flex-wrap: nowrap;
+                        gap: 6px;
+                        overflow-x: auto;
+                        min-width: 0;
+                        scrollbar-width: none;
+                    }
+
+                    .file-list::-webkit-scrollbar {
+                        display: none;
                     }
 
                     .file-pill {
                         display: inline-flex;
                         align-items: center;
-                        max-width: 100%;
+                        max-width: 160px;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                        white-space: nowrap;
                         border: 1px solid var(--vscode-widget-border, var(--vscode-input-border));
                         border-radius: 999px;
-                        padding: 6px 10px;
-                        font-size: 12px;
+                        padding: 4px 8px;
+                        font-size: 11px;
                         background: color-mix(in srgb, var(--vscode-button-background) 10%, var(--vscode-editor-background));
                     }
 
                     .file-empty {
-                        font-size: 12px;
+                        font-size: 11px;
                         color: var(--vscode-descriptionForeground);
+                    }
+
+                    .activity-panel {
+                        display: grid;
+                        gap: 8px;
+                        padding: 10px 12px;
+                        border: 1px solid var(--vscode-widget-border, transparent);
+                        border-radius: 8px;
+                        background: color-mix(in srgb, var(--vscode-editor-background) 92%, transparent);
+                    }
+
+                    .activity-title {
+                        font-size: 11px;
+                        letter-spacing: 0.08em;
+                        text-transform: uppercase;
+                        color: var(--vscode-descriptionForeground);
+                    }
+
+                    .activity-list {
+                        display: grid;
+                        gap: 8px;
+                    }
+
+                    .activity-item {
+                        display: grid;
+                        gap: 2px;
+                    }
+
+                    .activity-label {
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+
+                    .activity-detail {
+                        font-size: 12px;
+                        line-height: 1.4;
+                        color: var(--vscode-descriptionForeground);
+                        word-break: break-word;
                     }
 
                     .thread {
@@ -382,6 +433,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                         <div id="fileList" class="file-list"></div>
                     </div>
 
+                    <div class="activity-panel">
+                        <div class="activity-title">Recent Activity</div>
+                        <div id="activityList" class="activity-list"></div>
+                    </div>
+
                     <div id="thread" class="thread"></div>
 
                     <div class="composer">
@@ -404,6 +460,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                     const pickFilesBtn = document.getElementById('pickFilesBtn');
                     const clearFilesBtn = document.getElementById('clearFilesBtn');
                     const fileList = document.getElementById('fileList');
+                    const activityList = document.getElementById('activityList');
                     const thread = document.getElementById('thread');
                     const statusEl = document.getElementById('status');
                     const statusTextEl = document.getElementById('statusText');
@@ -483,6 +540,26 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                         }
                     };
 
+                    const renderActivity = (activity) => {
+                        activityList.replaceChildren();
+
+                        for (const entry of activity) {
+                            const item = document.createElement('div');
+                            item.className = 'activity-item';
+
+                            const label = document.createElement('div');
+                            label.className = 'activity-label';
+                            label.textContent = entry.label;
+
+                            const detail = document.createElement('div');
+                            detail.className = 'activity-detail';
+                            detail.textContent = entry.detail;
+
+                            item.append(label, detail);
+                            activityList.appendChild(item);
+                        }
+                    };
+
                     const syncPromptState = () => {
                         vscode.postMessage({ type: 'promptChanged', value: promptInput.value });
                     };
@@ -528,7 +605,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                             return;
                         }
 
-                        const { prompt, history, isRunning, selectedFiles, statusText } = event.data;
+                        const { prompt, history, isRunning, selectedFiles, statusText, chatActivity } = event.data;
                         promptInput.value = typeof prompt === 'string' ? prompt : '';
                         askBtn.disabled = Boolean(isRunning);
                         pickFilesBtn.disabled = Boolean(isRunning);
@@ -537,6 +614,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                         statusTextEl.textContent = typeof statusText === 'string' ? statusText : 'Ready';
                         renderThread(Array.isArray(history) ? history : []);
                         renderSelectedFiles(selectedFiles);
+                        renderActivity(Array.isArray(chatActivity) ? chatActivity : []);
                     });
                 </script>
             </body>

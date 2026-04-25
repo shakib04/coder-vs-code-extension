@@ -36,7 +36,7 @@ export function activate(context: vscode.ExtensionContext) {
             return;
         }
         session.addUserMessage(userPrompt);
-        session.addActivity('Task queued', userPrompt);
+        session.addAgentActivity('Task queued', userPrompt);
         session.setRunning(true, "Planning next step");
         await runAgentLoop(userPrompt, session);
     });
@@ -51,7 +51,7 @@ export function activate(context: vscode.ExtensionContext) {
         }
 
         session.addUserMessage(userPrompt);
-        session.addActivity('Chat request', userPrompt);
+        session.addChatActivity('Chat request', userPrompt);
         session.setRunning(true, "Thinking");
         await runChatRequest(userPrompt, session);
     });
@@ -65,9 +65,11 @@ export function activate(context: vscode.ExtensionContext) {
         session.setSelectedFiles(selectedFiles);
 
         if (selectedFiles.length > 0) {
-            session.addActivity('Context files selected', selectedFiles.join(', '));
+            session.addChatActivity('Context files selected', selectedFiles.join(', '));
+            session.addAgentActivity('Context files selected', selectedFiles.join(', '));
         } else {
-            session.addActivity('Context files cleared', 'The agent will fall back to the active editor.');
+            session.addChatActivity('Context files cleared', 'Chat will fall back to the active editor.');
+            session.addAgentActivity('Context files cleared', 'The agent will fall back to the active editor.');
         }
     });
 
@@ -90,7 +92,7 @@ async function runAgentLoop(prompt: string, session: AgentSession) {
             // ইউজার যদি 'Cancel' ক্লিক করে
             if (token.isCancellationRequested) {
                 session.setStatus("Cancelled");
-                session.addActivity('Run cancelled', 'The current task was stopped from the progress notification.');
+                session.addAgentActivity('Run cancelled', 'The current task was stopped from the progress notification.');
                 session.addAssistantMessage("Stopped the current run.");
                 break;
             }
@@ -100,7 +102,7 @@ async function runAgentLoop(prompt: string, session: AgentSession) {
                 const contextCode = contextSelection.context;
                 const currentTarget = contextSelection.label;
                 session.setStatus(`Reviewing ${currentTarget}`);
-                session.addActivity('Context synced', `Using ${currentTarget} for iteration ${iterationCount + 1}.`);
+                session.addAgentActivity('Context synced', `Using ${currentTarget} for iteration ${iterationCount + 1}.`);
 
                 // এপিআই কল
                 const response = await axios.post(API_URL, {
@@ -124,15 +126,15 @@ async function runAgentLoop(prompt: string, session: AgentSession) {
                 if (action === 'write_file' && content) {
                     const finalPath = targetPath || contextSelection.primaryFilePath || "new_file.ts";
                     await handleWriteFile(content, finalPath);
-                    session.addActivity('File updated', vscode.workspace.asRelativePath(finalPath));
+                    session.addAgentActivity('File updated', vscode.workspace.asRelativePath(finalPath));
                     session.addAssistantMessage(`Updated ${vscode.workspace.asRelativePath(finalPath)}.`);
                 } else if (action === 'run_terminal' && command) {
                     await handleTerminalCommand(command);
-                    session.addActivity('Terminal command', command);
+                    session.addAgentActivity('Terminal command', command);
                     session.addAssistantMessage(`Ran terminal command: ${command}`);
                 } else if (action === 'stop' || !action) {
                     isTaskFinished = true;
-                    session.addActivity('Run complete', message || 'Task complete.');
+                    session.addAgentActivity('Run complete', message || 'Task complete.');
                     session.addAssistantMessage(message || "Task complete.");
                     session.clearPrompt();
                     session.setRunning(false, "Finished");
@@ -146,7 +148,7 @@ async function runAgentLoop(prompt: string, session: AgentSession) {
                 await new Promise(resolve => setTimeout(resolve, 1000));
 
             } catch (error: any) {
-                session.addActivity('Run failed', error.message);
+                session.addAgentActivity('Run failed', error.message);
                 session.addAssistantMessage(`Agent error: ${error.message}`);
                 session.setRunning(false, "Error");
                 vscode.window.showErrorMessage("Agent Error: " + error.message);
@@ -155,7 +157,7 @@ async function runAgentLoop(prompt: string, session: AgentSession) {
         }
 
         if (iterationCount >= MAX_ITERATIONS && !isTaskFinished) {
-            session.addActivity('Iteration limit reached', 'The agent stopped after hitting the maximum loop count.');
+            session.addAgentActivity('Iteration limit reached', 'The agent stopped after hitting the maximum loop count.');
             session.addAssistantMessage("Stopped after reaching the maximum number of iterations.");
             session.setRunning(false, "Iteration limit reached");
             vscode.window.showWarningMessage("Agent stopped: Maximum iterations reached.");
@@ -179,7 +181,7 @@ async function runChatRequest(prompt: string, session: AgentSession) {
             const contextSelection = await getAgentContext(session.getSnapshot().selectedFiles);
             const contextLabel = `Chatting with ${contextSelection.label}`;
             session.setStatus(contextLabel);
-            session.addActivity('Chat context', contextSelection.label);
+            session.addChatActivity('Chat context', contextSelection.label);
             progress.report({ message: contextLabel });
 
             const response = await axios.post(API_URL, {
@@ -194,12 +196,12 @@ async function runChatRequest(prompt: string, session: AgentSession) {
 
             progress.report({ message: "Rendering response" });
             session.addAssistantMessage(reply, 'html');
-            session.addActivity('Chat response', reply);
+            session.addChatActivity('Chat response', contextSelection.label);
             session.clearPrompt();
             session.setRunning(false, "Ready");
             vscode.window.showInformationMessage("Chat response received successfully.");
         } catch (error: any) {
-            session.addActivity('Chat failed', error.message);
+            session.addChatActivity('Chat failed', error.message);
             session.addAssistantMessage(`Chat error: ${error.message}`);
             session.setRunning(false, "Error");
             vscode.window.showErrorMessage("Chat Error: " + error.message);
