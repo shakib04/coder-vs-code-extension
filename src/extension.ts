@@ -7,6 +7,11 @@ import { AgentViewProvider } from './providers/AgentViewProvider';
 import { ChatViewProvider } from './providers/ChatViewProvider';
 import { AgentSession } from './state/AgentSession';
 
+type ChatRequestInput = string | {
+    displayPrompt: string;
+    prompt: string;
+};
+
 export function activate(context: vscode.ExtensionContext) {
     const session = new AgentSession();
     const chatViewProvider = new ChatViewProvider(session);
@@ -41,8 +46,10 @@ export function activate(context: vscode.ExtensionContext) {
         await runAgentLoop(userPrompt, session);
     });
 
-    const chatDisposable = vscode.commands.registerCommand('coder.sendChat', async (sidebarPrompt?: string) => {
-        const userPrompt = sidebarPrompt || await vscode.window.showInputBox({
+    const chatDisposable = vscode.commands.registerCommand('coder.sendChat', async (chatInput?: ChatRequestInput) => {
+        const defaultPrompt = typeof chatInput === 'string' ? chatInput : chatInput?.prompt;
+        const displayPrompt = typeof chatInput === 'string' ? chatInput : chatInput?.displayPrompt;
+        const userPrompt = defaultPrompt || await vscode.window.showInputBox({
             prompt: "What would you like to ask in chat?"
         });
 
@@ -50,10 +57,40 @@ export function activate(context: vscode.ExtensionContext) {
             return;
         }
 
-        session.addUserMessage(userPrompt);
-        session.addChatActivity('Chat request', userPrompt);
+        session.addUserMessage(displayPrompt || userPrompt);
+        session.addChatActivity('Chat request', displayPrompt || userPrompt);
         session.setRunning(true, "Thinking");
         await runChatRequest(userPrompt, session);
+    });
+
+    const chatWithSelectionDisposable = vscode.commands.registerCommand('coder.chatWithSelection', async () => {
+        const editor = vscode.window.activeTextEditor;
+        if (!editor) {
+            vscode.window.showWarningMessage("Open a file and select some code first.");
+            return;
+        }
+
+        const selectedCode = editor.document.getText(editor.selection).trim();
+        if (!selectedCode) {
+            vscode.window.showWarningMessage("Select some code first.");
+            return;
+        }
+
+        const question = await vscode.window.showInputBox({
+            prompt: "What do you want to ask about the selected code?",
+            placeHolder: "Explain this code, find a bug, refactor it, optimize it..."
+        });
+
+        if (!question) {
+            return;
+        }
+
+        const filePath = vscode.workspace.asRelativePath(editor.document.uri);
+        const prompt = buildSelectionChatPrompt(question, selectedCode, filePath);
+        await vscode.commands.executeCommand('coder.sendChat', {
+            displayPrompt: question,
+            prompt
+        });
     });
 
     const selectFilesDisposable = vscode.commands.registerCommand('coder.selectContextFiles', async () => {
@@ -97,6 +134,7 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         disposable,
         chatDisposable,
+        chatWithSelectionDisposable,
         selectFilesDisposable,
         copyCodeDisposable,
         insertCodeDisposable
@@ -364,4 +402,15 @@ function parseChatResponse(responseData: unknown) {
     }
 
     return responseData;
+}
+
+function buildSelectionChatPrompt(question: string, selectedCode: string, filePath: string) {
+    return [
+        question,
+        '',
+        `Selected code from ${filePath}:`,
+        '```',
+        selectedCode,
+        '```'
+    ].join('\n');
 }

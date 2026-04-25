@@ -12,7 +12,9 @@
   "activationEvents": [
     "onView:coder.chatView",
     "onView:coder.agentView",
-    "onCommand:coder.runAgent"
+    "onCommand:coder.runAgent",
+    "onCommand:coder.sendChat",
+    "onCommand:coder.chatWithSelection"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -20,8 +22,21 @@
       {
         "command": "coder.runAgent",
         "title": "Coder: Start Agent Task"
+      },
+      {
+        "command": "coder.chatWithSelection",
+        "title": "Coder: Chat With Selected Code"
       }
     ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "coder.chatWithSelection",
+          "when": "editorHasSelection",
+          "group": "navigation@100"
+        }
+      ]
+    },
     "viewsContainers": {
       "activitybar": [
         {
