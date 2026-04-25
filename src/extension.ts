@@ -136,14 +136,13 @@ export function activate(context: vscode.ExtensionContext) {
     });
 
     const gitCommitMessageDisposable = vscode.commands.registerCommand('coder.generateGitCommitMessage', async () => {
-        const gitApi = await getGitApi();
-        if (!gitApi || gitApi.repositories.length === 0) {
+        const repositoryRoot = await getRepositoryRoot();
+        if (!repositoryRoot) {
             vscode.window.showWarningMessage("No Git repository is available.");
             return;
         }
 
-        const repository = gitApi.repositories[0];
-        const changes = await getGitChanges(repository.rootUri.fsPath);
+        const changes = await getGitChanges(repositoryRoot.fsPath);
         if (!changes || changes.files.length === 0 || !changes.diff.trim()) {
             vscode.window.showWarningMessage("No git changes found to summarize.");
             return;
@@ -163,9 +162,16 @@ export function activate(context: vscode.ExtensionContext) {
 
                 const responseData = parseChatResponse(response.data);
                 const commitMessage = extractCommitMessage(responseData);
+                const repository = await getGitRepository(repositoryRoot.fsPath);
 
-                repository.inputBox.value = commitMessage;
-                vscode.window.showInformationMessage("Git commit message generated.");
+                if (repository?.inputBox) {
+                    repository.inputBox.value = commitMessage;
+                    vscode.window.showInformationMessage("Git commit message generated.");
+                    return;
+                }
+
+                await vscode.env.clipboard.writeText(commitMessage);
+                vscode.window.showWarningMessage("Git commit box was not available. The generated message was copied to the clipboard.");
             } catch (error: any) {
                 vscode.window.showErrorMessage("Commit Message Error: " + error.message);
             }
@@ -458,13 +464,58 @@ function buildSelectionChatPrompt(question: string, selectedCode: string, filePa
 }
 
 async function getGitApi() {
-    const gitExtension = vscode.extensions.getExtension('vscode.git');
-    if (!gitExtension) {
-        return undefined;
+    for (const extensionId of ['vscode.git', 'vscode.git-base']) {
+        const gitExtension = vscode.extensions.getExtension(extensionId);
+        if (!gitExtension) {
+            continue;
+        }
+
+        const extensionExports = gitExtension.isActive ? gitExtension.exports : await gitExtension.activate();
+        const api = extensionExports?.getAPI?.(1);
+        if (api) {
+            return api;
+        }
     }
 
-    const extension = gitExtension.isActive ? gitExtension : await gitExtension.activate();
-    return extension.getAPI?.(1);
+    try {
+        return await vscode.commands.executeCommand<any>('git.api.getRepositories');
+    } catch {
+        return undefined;
+    }
+}
+
+async function getRepositoryRoot() {
+    const candidateUris = [
+        vscode.window.activeTextEditor?.document.uri,
+        vscode.workspace.workspaceFolders?.[0]?.uri
+    ].filter((value): value is vscode.Uri => Boolean(value));
+
+    for (const uri of candidateUris) {
+        try {
+            const { stdout } = await execFileAsync('git', ['rev-parse', '--show-toplevel'], {
+                cwd: uri.fsPath
+            });
+            const rootPath = stdout.trim();
+            if (rootPath) {
+                return vscode.Uri.file(rootPath);
+            }
+        } catch {
+            continue;
+        }
+    }
+
+    return undefined;
+}
+
+async function getGitRepository(rootPath: string) {
+    const gitApi = await getGitApi();
+    const repositories = Array.isArray(gitApi?.repositories)
+        ? gitApi.repositories
+        : Array.isArray(gitApi)
+            ? gitApi
+            : [];
+
+    return repositories.find((repository: any) => repository?.rootUri?.fsPath === rootPath);
 }
 
 async function getGitChanges(cwd: string) {
