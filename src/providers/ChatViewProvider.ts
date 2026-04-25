@@ -34,7 +34,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
             if (data.type === 'ask') {
                 const prompt = (data.value ?? '').trim();
                 this.session.setPrompt(prompt);
-                vscode.commands.executeCommand('coder.runAgent', prompt);
+                vscode.commands.executeCommand('coder.sendChat', prompt);
                 return;
             }
 

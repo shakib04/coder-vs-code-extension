@@ -41,6 +41,21 @@ export function activate(context: vscode.ExtensionContext) {
         await runAgentLoop(userPrompt, session);
     });
 
+    const chatDisposable = vscode.commands.registerCommand('coder.sendChat', async (sidebarPrompt?: string) => {
+        const userPrompt = sidebarPrompt || await vscode.window.showInputBox({
+            prompt: "What would you like to ask in chat?"
+        });
+
+        if (!userPrompt) {
+            return;
+        }
+
+        session.addUserMessage(userPrompt);
+        session.addActivity('Chat request', userPrompt);
+        session.setRunning(true, "Thinking");
+        await runChatRequest(userPrompt, session);
+    });
+
     const selectFilesDisposable = vscode.commands.registerCommand('coder.selectContextFiles', async () => {
         const selectedFiles = await pickContextFiles(session.getSnapshot().selectedFiles);
         if (!selectedFiles) {
@@ -56,7 +71,7 @@ export function activate(context: vscode.ExtensionContext) {
         }
     });
 
-    context.subscriptions.push(disposable, selectFilesDisposable);
+    context.subscriptions.push(disposable, chatDisposable, selectFilesDisposable);
 }
 
 async function runAgentLoop(prompt: string, session: AgentSession) {
@@ -152,6 +167,36 @@ async function runAgentLoop(prompt: string, session: AgentSession) {
     }
 }
 
+async function runChatRequest(prompt: string, session: AgentSession) {
+    const API_URL = "http://localhost:8081/api/code/chat";
+
+    try {
+        const contextSelection = await getAgentContext(session.getSnapshot().selectedFiles);
+        session.setStatus(`Chatting with ${contextSelection.label}`);
+        session.addActivity('Chat context', contextSelection.label);
+
+        const response = await axios.post(API_URL, {
+            prompt: prompt,
+            context: contextSelection.context,
+            filePath: contextSelection.primaryFilePath,
+            selectedFiles: contextSelection.selectedFiles
+        });
+
+        const responseData = typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
+        const reply = extractChatMessage(responseData);
+
+        session.addAssistantMessage(reply);
+        session.addActivity('Chat response', reply);
+        session.clearPrompt();
+        session.setRunning(false, "Ready");
+    } catch (error: any) {
+        session.addActivity('Chat failed', error.message);
+        session.addAssistantMessage(`Chat error: ${error.message}`);
+        session.setRunning(false, "Error");
+        vscode.window.showErrorMessage("Chat Error: " + error.message);
+    }
+}
+
 
 
 // টার্মিনাল কমান্ড চালানোর হেল্পার
@@ -239,4 +284,24 @@ function getWorkspaceFileUri(relativePath: string) {
     }
 
     return vscode.Uri.joinPath(workspaceFolder.uri, relativePath);
+}
+
+function extractChatMessage(responseData: any) {
+    if (typeof responseData === 'string') {
+        return responseData;
+    }
+
+    if (typeof responseData?.message === 'string') {
+        return responseData.message;
+    }
+
+    if (typeof responseData?.response === 'string') {
+        return responseData.response;
+    }
+
+    if (typeof responseData?.content === 'string') {
+        return responseData.content;
+    }
+
+    return JSON.stringify(responseData);
 }
