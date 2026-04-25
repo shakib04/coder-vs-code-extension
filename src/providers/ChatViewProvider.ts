@@ -50,6 +50,16 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
             if (data.type === 'clearFiles') {
                 this.session.clearSelectedFiles();
+                return;
+            }
+
+            if (data.type === 'copyCode') {
+                vscode.commands.executeCommand('coder.copyCodeSnippet', data.value ?? '');
+                return;
+            }
+
+            if (data.type === 'insertCode') {
+                vscode.commands.executeCommand('coder.insertCodeSnippet', data.value ?? '');
             }
         });
     }
@@ -275,16 +285,20 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                     .message {
                         display: grid;
                         gap: 6px;
+                        width: fit-content;
+                        max-width: min(92%, 680px);
                         padding: 10px 12px;
                         border-radius: 8px;
                         border: 1px solid var(--vscode-widget-border, transparent);
                     }
 
                     .message[data-role="assistant"] {
+                        align-self: flex-start;
                         background: color-mix(in srgb, var(--vscode-editor-background) 92%, transparent);
                     }
 
                     .message[data-role="user"] {
+                        align-self: flex-end;
                         background: color-mix(in srgb, var(--vscode-button-background) 15%, var(--vscode-editor-background));
                     }
 
@@ -307,14 +321,39 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                     }
 
                     .message-text[data-format="html"] pre {
+                        position: relative;
                         overflow-x: auto;
-                        padding: 10px;
+                        margin: 0;
+                        padding: 40px 10px 10px;
                         border-radius: 8px;
                         background: color-mix(in srgb, var(--vscode-editor-background) 88%, black);
                     }
 
                     .message-text[data-format="html"] code {
                         font-family: var(--vscode-editor-font-family);
+                    }
+
+                    .code-toolbar {
+                        position: absolute;
+                        top: 8px;
+                        right: 8px;
+                        display: flex;
+                        gap: 6px;
+                    }
+
+                    .code-action {
+                        border: 1px solid color-mix(in srgb, var(--vscode-widget-border, var(--vscode-input-border)) 70%, transparent);
+                        border-radius: 6px;
+                        padding: 3px 8px;
+                        background: color-mix(in srgb, var(--vscode-editor-background) 88%, transparent);
+                        color: var(--vscode-foreground);
+                        font: inherit;
+                        font-size: 11px;
+                        cursor: pointer;
+                    }
+
+                    .code-action:hover {
+                        background: color-mix(in srgb, var(--vscode-button-background) 12%, var(--vscode-editor-background));
                     }
 
                     .message-text[data-format="html"] p:first-child,
@@ -518,7 +557,40 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                             thread.appendChild(message);
                         }
 
+                        enhanceCodeBlocks();
                         thread.scrollTop = thread.scrollHeight;
+                    };
+
+                    const enhanceCodeBlocks = () => {
+                        for (const pre of thread.querySelectorAll('.message-text[data-format="html"] pre')) {
+                            if (pre.querySelector('.code-toolbar')) {
+                                continue;
+                            }
+
+                            const code = pre.querySelector('code');
+                            const snippet = code ? code.textContent || '' : pre.textContent || '';
+                            const toolbar = document.createElement('div');
+                            toolbar.className = 'code-toolbar';
+
+                            const copyButton = document.createElement('button');
+                            copyButton.className = 'code-action';
+                            copyButton.type = 'button';
+                            copyButton.textContent = 'Copy';
+                            copyButton.addEventListener('click', () => {
+                                vscode.postMessage({ type: 'copyCode', value: snippet });
+                            });
+
+                            const insertButton = document.createElement('button');
+                            insertButton.className = 'code-action';
+                            insertButton.type = 'button';
+                            insertButton.textContent = 'Insert';
+                            insertButton.addEventListener('click', () => {
+                                vscode.postMessage({ type: 'insertCode', value: snippet });
+                            });
+
+                            toolbar.append(copyButton, insertButton);
+                            pre.prepend(toolbar);
+                        }
                     };
 
                     const renderSelectedFiles = (selectedFiles) => {

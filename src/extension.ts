@@ -73,7 +73,34 @@ export function activate(context: vscode.ExtensionContext) {
         }
     });
 
-    context.subscriptions.push(disposable, chatDisposable, selectFilesDisposable);
+    const copyCodeDisposable = vscode.commands.registerCommand('coder.copyCodeSnippet', async (code: string) => {
+        await vscode.env.clipboard.writeText(code ?? '');
+        vscode.window.showInformationMessage("Code snippet copied.");
+    });
+
+    const insertCodeDisposable = vscode.commands.registerCommand('coder.insertCodeSnippet', async (code: string) => {
+        const editor = vscode.window.activeTextEditor;
+        if (!editor) {
+            vscode.window.showWarningMessage("Open a file to insert the code snippet.");
+            return;
+        }
+
+        await editor.edit(editBuilder => {
+            for (const selection of editor.selections) {
+                editBuilder.replace(selection, code ?? '');
+            }
+        });
+
+        vscode.window.showInformationMessage("Code snippet inserted at the cursor.");
+    });
+
+    context.subscriptions.push(
+        disposable,
+        chatDisposable,
+        selectFilesDisposable,
+        copyCodeDisposable,
+        insertCodeDisposable
+    );
 }
 
 async function runAgentLoop(prompt: string, session: AgentSession) {
