@@ -1,71 +1,41 @@
-# coder README
+# Coder: Autonomous AI Coding Agent 🤖
 
-This is the README for your extension "coder". After writing up a brief description, we recommend including the following sections.
+**Coder** is a high-performance VS Code extension designed to be your autonomous coding partner. Unlike standard chat extensions, Coder acts as an **Agent**—capable of reading your workspace, writing consistent code, and executing terminal commands through a custom local browser-automation API.
 
-## Features
+## ✨ Key Features
 
-Describe specific features of your extension including screenshots of your extension in action. Image paths are relative to this README file.
+* **Agentic Task Loop:** Executes multi-step coding tasks by communicating with a local LLM automation bridge.
+* **Deep Workspace Integration:** Automatically gathers context from your active files and workspace structure.
+* **Terminal Control:** Can run builds, tests, and git commands directly from the agentic loop.
+* **Smart Sidebar:** A persistent chat and agent monitoring interface.
+* **Atomic File Operations:** Uses `WorkspaceEdit` for safe, undoable code modifications across multiple files.
 
-For example if there is an image subfolder under your extension project workspace:
+## 🚀 Getting Started
 
-\!\[feature X\]\(images/feature-x.png\)
+### Prerequisites
+* Ensure your local API server is running at `http://localhost:8081/api/code`.
+* The backend should be ready to handle browser-based LLM automation requests.
 
-> Tip: Many popular extensions utilize animations. This is an excellent way to show off your extension! We recommend short, focused animations that are easy to follow.
+### Installation
+1. Open this project in VS Code.
+2. Run `npm install` to install dependencies.
+3. Press `F5` to open the Extension Development Host.
+4. Or, package it locally: `vsce package` and install the `.vsix` file.
 
-## Requirements
+## 🛠 Usage
 
-If you have any requirements or dependencies, add a section describing those and how to install and configure them.
+1.  **Start the Agent:** Open the "Coder Agent" tab in the Activity Bar.
+2.  **Give a Command:** Type a task like *"Refactor the auth logic to use JWT"* or *"Create a new React component for the navbar"*.
+3.  **Approve Actions:** Watch as the agent reads files, proposes changes, and executes terminal commands.
 
-## Extension Settings
+## 🏗 Architecture
 
-Include if your extension adds any VS Code settings through the `contributes.configuration` extension point.
+* **TypeScript:** Type-safe development for high-efficiency code.
+* **Local API Bridge:** Connects VS Code to a browser-driven LLM for complex automation.
+* **Modular Design:** Separated managers for File System, Terminal, and AI Client.
 
-For example:
-
-This extension contributes the following settings:
-
-* `myExtension.enable`: Enable/disable this extension.
-* `myExtension.thing`: Set to `blah` to do something.
-
-## Known Issues
-
-Calling out known issues can help limit users opening duplicate issues against your extension.
-
-## Release Notes
-
-Users appreciate release notes as you update your extension.
-
-### 1.0.0
-
-Initial release of ...
-
-### 1.0.1
-
-Fixed issue #.
-
-### 1.1.0
-
-Added features X, Y, and Z.
+## 🔒 Security
+Since this extension uses a local API (`localhost:8081`), your code context stays within your controlled environment.
 
 ---
-
-## Following extension guidelines
-
-Ensure that you've read through the extensions guidelines and follow the best practices for creating your extension.
-
-* [Extension Guidelines](https://code.visualstudio.com/api/references/extension-guidelines)
-
-## Working with Markdown
-
-You can author your README using Visual Studio Code. Here are some useful editor keyboard shortcuts:
-
-* Split the editor (`Cmd+\` on macOS or `Ctrl+\` on Windows and Linux).
-* Toggle preview (`Shift+Cmd+V` on macOS or `Shift+Ctrl+V` on Windows and Linux).
-* Press `Ctrl+Space` (Windows, Linux, macOS) to see a list of Markdown snippets.
-
-## For more information
-
-* [Visual Studio Code's Markdown Support](http://code.visualstudio.com/docs/languages/markdown)
-* [Markdown Syntax Reference](https://help.github.com/articles/markdown-basics/)
-
-**Enjoy!**
+**Developed by Coder Team.**

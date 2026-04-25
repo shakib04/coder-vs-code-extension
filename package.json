@@ -2,9 +2,10 @@
   "name": "coder",
   "displayName": "coder",
   "description": "ai coding extension",
+  "publisher": "shakib",
   "version": "0.0.1",
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.96.0"
   },
   "categories": [
     "Other"
@@ -86,12 +87,15 @@
     "pretest": "npm run compile-tests && npm run compile && npm run lint",
     "check-types": "tsc --noEmit",
     "lint": "eslint src",
-    "test": "vscode-test"
+    "test": "vscode-test",
+    "prepackage": "npm run compile",
+    "package-local": "vsce package --no-dependencies",
+    "install-local": "npm run package-local && code --install-extension *.vsix --force"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
     "@types/node": "^22.19.17",
-    "@types/vscode": "^1.116.0",
+    "@types/vscode": "^1.96.0",
     "@vscode/test-cli": "^0.0.12",
     "@vscode/test-electron": "^2.5.2",
     "esbuild": "^0.27.3",
@@ -102,5 +106,17 @@
   },
   "dependencies": {
     "axios": "^1.15.2"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shakib04/coder-vs-code-extension.git"
+  },
+  "keywords": [
+    "vscode",
+    "extension",
+    "ai",
+    "coding"
+  ],
+  "author": "Shakibul Alam",
+  "license": "MIT"
 }
