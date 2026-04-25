@@ -2,6 +2,8 @@
 
 import * as vscode from 'vscode';
 import axios from 'axios';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { handleWriteFile } from './FileManager';
 import { AgentViewProvider } from './providers/AgentViewProvider';
 import { ChatViewProvider } from './providers/ChatViewProvider';
@@ -11,6 +13,8 @@ type ChatRequestInput = string | {
     displayPrompt: string;
     prompt: string;
 };
+
+const execFileAsync = promisify(execFile);
 
 export function activate(context: vscode.ExtensionContext) {
     const session = new AgentSession();
@@ -131,13 +135,51 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.window.showInformationMessage("Code snippet inserted at the cursor.");
     });
 
+    const gitCommitMessageDisposable = vscode.commands.registerCommand('coder.generateGitCommitMessage', async () => {
+        const gitApi = await getGitApi();
+        if (!gitApi || gitApi.repositories.length === 0) {
+            vscode.window.showWarningMessage("No Git repository is available.");
+            return;
+        }
+
+        const repository = gitApi.repositories[0];
+        const changes = await getGitChanges(repository.rootUri.fsPath);
+        if (!changes || changes.files.length === 0 || !changes.diff.trim()) {
+            vscode.window.showWarningMessage("No git changes found to summarize.");
+            return;
+        }
+
+        await vscode.window.withProgress({
+            location: vscode.ProgressLocation.Notification,
+            title: "Generating Commit Message...",
+            cancellable: false
+        }, async progress => {
+            try {
+                progress.report({ message: "Reviewing git diff" });
+                const response = await axios.post("http://localhost:8081/api/code/git-commit-message", {
+                    changes: changes.diff,
+                    files: changes.files
+                });
+
+                const responseData = parseChatResponse(response.data);
+                const commitMessage = extractCommitMessage(responseData);
+
+                repository.inputBox.value = commitMessage;
+                vscode.window.showInformationMessage("Git commit message generated.");
+            } catch (error: any) {
+                vscode.window.showErrorMessage("Commit Message Error: " + error.message);
+            }
+        });
+    });
+
     context.subscriptions.push(
         disposable,
         chatDisposable,
         chatWithSelectionDisposable,
         selectFilesDisposable,
         copyCodeDisposable,
-        insertCodeDisposable
+        insertCodeDisposable,
+        gitCommitMessageDisposable
     );
 }
 
@@ -413,4 +455,96 @@ function buildSelectionChatPrompt(question: string, selectedCode: string, filePa
         selectedCode,
         '```'
     ].join('\n');
+}
+
+async function getGitApi() {
+    const gitExtension = vscode.extensions.getExtension('vscode.git');
+    if (!gitExtension) {
+        return undefined;
+    }
+
+    const extension = gitExtension.isActive ? gitExtension : await gitExtension.activate();
+    return extension.getAPI?.(1);
+}
+
+async function getGitChanges(cwd: string) {
+    const files = await getChangedFiles(cwd);
+    if (files.length === 0) {
+        return undefined;
+    }
+
+    const stagedDiff = await runGitCommand(cwd, ['diff', '--cached', '--no-ext-diff']);
+    const unstagedDiff = await runGitCommand(cwd, ['diff', '--no-ext-diff']);
+    const untrackedDiff = await getUntrackedDiff(cwd);
+    const diff = [stagedDiff, unstagedDiff, untrackedDiff]
+        .filter(part => part.trim().length > 0)
+        .join('\n\n');
+
+    return {
+        files,
+        diff
+    };
+}
+
+async function getChangedFiles(cwd: string) {
+    const { stdout } = await execFileAsync('git', ['status', '--short'], { cwd });
+    return stdout
+        .split('\n')
+        .map(line => line.trim())
+        .filter(Boolean)
+        .map(line => {
+            const normalized = line.slice(3).trim();
+            const renamed = normalized.split(' -> ');
+            return renamed[renamed.length - 1];
+        });
+}
+
+async function getUntrackedDiff(cwd: string) {
+    const { stdout } = await execFileAsync('git', ['ls-files', '--others', '--exclude-standard'], { cwd });
+    const untrackedFiles = stdout
+        .split('\n')
+        .map(line => line.trim())
+        .filter(Boolean);
+
+    const diffs: string[] = [];
+    for (const file of untrackedFiles) {
+        const diff = await runGitCommand(cwd, ['diff', '--no-index', '--', '/dev/null', file], true);
+        if (diff.trim()) {
+            diffs.push(diff);
+        }
+    }
+
+    return diffs.join('\n\n');
+}
+
+async function runGitCommand(cwd: string, args: string[], allowFailure = false) {
+    try {
+        const { stdout } = await execFileAsync('git', args, { cwd, maxBuffer: 10 * 1024 * 1024 });
+        return stdout;
+    } catch (error: any) {
+        if (allowFailure && typeof error?.stdout === 'string') {
+            return error.stdout;
+        }
+        throw error;
+    }
+}
+
+function extractCommitMessage(responseData: any) {
+    if (typeof responseData === 'string') {
+        return responseData.trim();
+    }
+
+    if (typeof responseData?.message === 'string') {
+        return responseData.message.trim();
+    }
+
+    if (typeof responseData?.response === 'string') {
+        return responseData.response.trim();
+    }
+
+    if (typeof responseData?.content === 'string') {
+        return responseData.content.trim();
+    }
+
+    return JSON.stringify(responseData).trim();
 }

@@ -14,7 +14,8 @@
     "onView:coder.agentView",
     "onCommand:coder.runAgent",
     "onCommand:coder.sendChat",
-    "onCommand:coder.chatWithSelection"
+    "onCommand:coder.chatWithSelection",
+    "onCommand:coder.generateGitCommitMessage"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -26,6 +27,11 @@
       {
         "command": "coder.chatWithSelection",
         "title": "Coder: Chat With Selected Code"
+      },
+      {
+        "command": "coder.generateGitCommitMessage",
+        "title": "Coder: Generate Commit Message",
+        "icon": "$(sparkle)"
       }
     ],
     "menus": {
@@ -33,6 +39,13 @@
         {
           "command": "coder.chatWithSelection",
           "when": "editorHasSelection",
+          "group": "navigation@100"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "coder.generateGitCommitMessage",
+          "when": "scmProvider == git",
           "group": "navigation@100"
         }
       ]
