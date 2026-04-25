@@ -24,6 +24,19 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
             this.unsubscribe?.();
             this.unsubscribe = undefined;
         });
+
+        webviewView.webview.onDidReceiveMessage(data => {
+            if (data.type === 'promptChanged') {
+                this.session.setPrompt(data.value ?? '');
+                return;
+            }
+
+            if (data.type === 'ask') {
+                const prompt = (data.value ?? '').trim();
+                this.session.setPrompt(prompt);
+                vscode.commands.executeCommand('coder.runAgent', prompt);
+            }
+        });
     }
 
     private postState(snapshot: AgentSessionSnapshot) {
@@ -161,6 +174,79 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
                         gap: 8px;
                     }
 
+                    .composer {
+                        border: 1px solid var(--vscode-input-border);
+                        border-radius: 8px;
+                        background: color-mix(in srgb, var(--vscode-input-background) 92%, transparent);
+                        overflow: hidden;
+                    }
+
+                    textarea {
+                        width: 100%;
+                        min-height: 96px;
+                        max-height: 200px;
+                        resize: vertical;
+                        border: 0;
+                        outline: none;
+                        padding: 12px 12px 8px;
+                        background: transparent;
+                        color: var(--vscode-input-foreground);
+                        font: inherit;
+                        line-height: 1.45;
+                    }
+
+                    .composer-footer {
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                        gap: 10px;
+                        padding: 0 10px 10px;
+                    }
+
+                    .hint {
+                        font-size: 11px;
+                        color: var(--vscode-descriptionForeground);
+                    }
+
+                    .actions {
+                        display: flex;
+                        gap: 8px;
+                    }
+
+                    .ghost-button,
+                    .primary-button {
+                        border-radius: 8px;
+                        padding: 8px 12px;
+                        font: inherit;
+                        font-size: 12px;
+                        cursor: pointer;
+                    }
+
+                    .ghost-button {
+                        border: 1px solid var(--vscode-widget-border, var(--vscode-input-border));
+                        background: transparent;
+                        color: var(--vscode-foreground);
+                    }
+
+                    .primary-button {
+                        border: none;
+                        background: var(--vscode-button-background);
+                        color: var(--vscode-button-foreground);
+                    }
+
+                    .primary-button:hover {
+                        background: var(--vscode-button-hoverBackground);
+                    }
+
+                    .ghost-button:hover {
+                        background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
+                    }
+
+                    button:disabled {
+                        cursor: default;
+                        opacity: 0.6;
+                    }
+
                     .activity-item {
                         display: grid;
                         gap: 4px;
@@ -209,6 +295,17 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
                         <div id="draftText" class="draft-text">No draft yet.</div>
                     </div>
 
+                    <div class="composer">
+                        <textarea id="prompt" placeholder="Send a task from the Agent view..."></textarea>
+                        <div class="composer-footer">
+                            <div class="hint">Enter to send, Shift+Enter for a new line</div>
+                            <div class="actions">
+                                <button id="clearBtn" class="ghost-button" type="button">Clear</button>
+                                <button id="askBtn" class="primary-button" type="button">Run</button>
+                            </div>
+                        </div>
+                    </div>
+
                     <div class="panel">
                         <div class="activity-title">Recent Activity</div>
                         <div id="activityList" class="activity-list"></div>
@@ -216,9 +313,13 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
                 </div>
 
                 <script>
+                    const vscode = acquireVsCodeApi();
                     const statusRow = document.getElementById('statusRow');
                     const statusText = document.getElementById('statusText');
                     const draftText = document.getElementById('draftText');
+                    const promptInput = document.getElementById('prompt');
+                    const askBtn = document.getElementById('askBtn');
+                    const clearBtn = document.getElementById('clearBtn');
                     const activityList = document.getElementById('activityList');
 
                     const renderActivity = (activity) => {
@@ -241,6 +342,34 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
                         }
                     };
 
+                    const syncPromptState = () => {
+                        vscode.postMessage({ type: 'promptChanged', value: promptInput.value });
+                    };
+
+                    const submitPrompt = () => {
+                        const value = promptInput.value.trim();
+                        if (!value || askBtn.disabled) {
+                            return;
+                        }
+
+                        vscode.postMessage({ type: 'ask', value });
+                    };
+
+                    promptInput.addEventListener('input', syncPromptState);
+                    promptInput.addEventListener('keydown', event => {
+                        if (event.key === 'Enter' && !event.shiftKey) {
+                            event.preventDefault();
+                            submitPrompt();
+                        }
+                    });
+
+                    askBtn.addEventListener('click', submitPrompt);
+                    clearBtn.addEventListener('click', () => {
+                        promptInput.value = '';
+                        syncPromptState();
+                        promptInput.focus();
+                    });
+
                     window.addEventListener('message', event => {
                         if (event.data?.type !== 'hydrate') {
                             return;
@@ -250,6 +379,8 @@ export class AgentViewProvider implements vscode.WebviewViewProvider {
                         statusRow.dataset.running = String(Boolean(isRunning));
                         statusText.textContent = typeof stateText === 'string' ? stateText : 'Ready';
                         draftText.textContent = prompt || 'No draft yet.';
+                        promptInput.value = typeof prompt === 'string' ? prompt : '';
+                        askBtn.disabled = Boolean(isRunning);
                         renderActivity(Array.isArray(activity) ? activity : []);
                     });
                 </script>
